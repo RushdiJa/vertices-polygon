@@ -132,7 +132,7 @@ vertices/
 
 Keep frontend unit and component tests close to the code they cover. Add `Vertices.Worker` with the first background-processing feature. Defer empty projects, folders, and placeholder abstractions until they are needed.
 
-Docker Compose provides PostgreSQL and RabbitMQ locally. Developers run the frontend and API with Bun and .NET development commands. Document how to install dependencies, configure environment variables, start services, apply migrations, run the apps, and run tests during the setup tickets. Keep secrets out of Git. Defer production hosting, reverse proxy configuration, and deployment infrastructure.
+Epic 0 provides a local Docker Compose setup with separate frontend, API, and persistent PostgreSQL services. Document a single startup command, a localhost URL, configuration, explicit migration procedures, and local checks. Keep real secrets out of Git, images, and logs. Defer RabbitMQ until a genuine need and approval; defer production hosting and deployment infrastructure.
 
 ## RabbitMQ and background processing
 
@@ -144,13 +144,13 @@ Use RabbitMQ for asynchronous or resource-intensive work when required. Candidat
 4. The .NET Worker Service consumes the message and processes the job.
 5. The worker stores the result and updates the job status.
 
-Implement only what the workflow needs. Account for message acknowledgments, failures and retries, duplicate delivery, idempotency, consistency between the persisted job and the published message, and job status. Epic 01 provisions RabbitMQ locally. Workers, consumers, job persistence, and messaging logic come with later features.
+Implement only what the workflow needs. Account for message acknowledgments, failures and retries, duplicate delivery, idempotency, consistency between the persisted job and the published message, and job status. RabbitMQ provisioning, workers, consumers, job persistence, and messaging logic are deferred until needed and approved.
 
 When code execution is introduced, run untrusted code only inside an isolated, resource-limited environment outside the API process and any unrestricted worker.
 
 ## Authentication and authorization
 
-Use ASP.NET Core Cookie Authentication for Vertices sessions. Codeforces OpenID Connect is the proposed external sign-in provider. Ticket 01.4 must confirm the provider and integration requirements before implementation.
+Use ASP.NET Core Cookie Authentication for Vertices sessions. The sign-in method and identity provider remain pending Product Owner approval; confirm their integration requirements before implementation.
 
 Support sign-in, necessary identity persistence, logout, and protected API endpoints. Configure secure cookies and appropriate CSRF protection. Enforce resource ownership on the backend. A custom access and refresh token system requires a demonstrated need. Custom password management requires an approved authentication decision.
 
@@ -201,6 +201,21 @@ Keep most tests fast and focused. Use integration tests for real boundaries and 
 
 ## MVP epics
 
+**Product Owner direction, 1 January 2027:** Epic 0 is the foundation described below. The existing Epic 01 product scope and its tickets are historical proposals pending a separate scope review; its former setup, database, and CI tickets are superseded by Epic 0 and must not be implemented a second time. Authentication provider, user profile, problem naming and account connections remain pending. The shared Kanban board is the live ticket and approval record.
+
+### Epic 0 — Foundation
+
+Product Owner decisions establish the direction below; detailed ticket scope and execution remain subject to final Product Owner approval and Commander handoff. No implementation or merge is authorized by the decision record alone.
+
+1. **Application structure:** runnable React/TypeScript and ASP.NET Core four-layer architecture with PostgreSQL, version-controlled migrations, and a health endpoint reporting actual database readiness. Document clean setup and provide a functional frontend health check.
+2. **Shared component:** an unstyled native-behavior Button triggers the health check. Preserve native semantics and functional tests; dedicated accessibility testing and audit are deferred to a separate post-MVP epic.
+3. **Local quality:** reproducible local build, lint, formatting, type, dependency/version and test checks, including permanent real PostgreSQL integration and migration tests. Migration failures fail tests.
+4. **CI:** run applicable checks and real frontend, backend, API and PostgreSQL tests on PRs. The browser harness PR adds a meaningful functional component test. Full application E2E starts with the first critical user-facing flow in the same PR; foundation still verifies browser-to-API-to-database smoke behavior.
+5. **PR review:** CodeRabbit free public/open-source offering only, subject to verifying eligibility, permissions and authorization; no paid usage without Product Owner approval. Required CodeRabbit and GitHub Copilot Code Review gates remain in force.
+6. **Containers:** one reproducible local Compose setup with separate frontend, backend and persistent PostgreSQL services, documented migrations and a localhost URL. Verify healthy and database/API failure paths. No RabbitMQ or production hosting in Epic 0.
+
+First scaffold delivery includes meaningful frontend and backend/API tests and operational mandatory checks, including PostgreSQL integration and migration tests, or establishes prerequisites before the first merge. No skipped or empty suites count. There is no first-PR exception: applicable CI, independent QA, CodeRabbit, Copilot Code Review, resolution of blocking findings, Commander verification, and human merge authorization remain required; unavailable mandatory gates block merge.
+
 | Epic | Name | Priority |
 | --- | --- | --- |
 | 01 | Core & Problem Workspace | P0 |
@@ -213,6 +228,8 @@ Keep most tests fast and focused. Use integration tests for real boundaries and 
 All six epics are required for the MVP. Priority reflects implementation order and dependencies. Each epic includes the frontend, backend, infrastructure, documentation, and tests it needs. Organize the work around product epics and keep a single development team at this stage.
 
 ## Epic 01 — Core & Problem Workspace
+
+**Historical proposal — scope pending Product Owner review.** The former 01.1–01.3 foundation work below is superseded by Epic 0; do not treat it as approved or duplicate it. References to RabbitMQ provisioning, early full E2E and a database-independent foundation in this historical section do not override the Epic 0 direction above. Product features and their sequencing remain open for review.
 
 **Priority** P0
 
@@ -402,7 +419,7 @@ Give each problem a workspace for developing its initial idea.
 ## Pending decisions
 
 - Open-source project license. The checkout contains an MIT license file. The project license decision remains pending in this brief.
-- External sign-in provider. Confirm Codeforces OpenID Connect and its requirements in Ticket 01.4.
+- Authentication method and provider, including the Product Owner's proposed Google sign-in or email/password alternatives; no provider is confirmed.
 - Exact technology versions. Record them as they are selected during project initialization.
 - UI component library.
 - AI SDK and providers.

@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vertices.Api", "Vertices.Ap
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vertices.IntegrationTests", "..\..\tests\Vertices.IntegrationTests\Vertices.IntegrationTests.csproj", "{2A9AFBDE-B074-482F-BCA7-198DCB8EA32C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Vertices.ArchitectureTests", "..\..\tests\Vertices.ArchitectureTests\Vertices.ArchitectureTests.csproj", "{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{2A9AFBDE-B074-482F-BCA7-198DCB8EA32C}.Release|x64.Build.0 = Release|Any CPU
 		{2A9AFBDE-B074-482F-BCA7-198DCB8EA32C}.Release|x86.ActiveCfg = Release|Any CPU
 		{2A9AFBDE-B074-482F-BCA7-198DCB8EA32C}.Release|x86.Build.0 = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|x64.Build.0 = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Debug|x86.Build.0 = Debug|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|x64.ActiveCfg = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|x64.Build.0 = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|x86.ActiveCfg = Release|Any CPU
+		{4B9C2F1A-8E3D-4A7C-9F2B-6D1C5A8E3F7B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

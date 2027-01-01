@@ -30,8 +30,10 @@ public sealed class LayerTests
         var backend = Path.Combine(root.FullName, "src", "backend");
         var allowed = new Dictionary<string, string[]>
         {
-            ["Domain"] = [], ["Application"] = ["Domain"],
-            ["Infrastructure"] = ["Domain", "Application"], ["Api"] = ["Application", "Infrastructure"]
+            ["Domain"] = [],
+            ["Application"] = ["Domain"],
+            ["Infrastructure"] = ["Domain", "Application"],
+            ["Api"] = ["Application", "Infrastructure"]
         };
         foreach (var (layer, targets) in allowed)
         {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from './api';
 import {
   HEALTH_ERROR,
+  HEALTH_REQUEST_TIMEOUT_MS,
   healthCheckMessage,
   type HealthCheckResult,
 } from '../features/health/health';
@@ -24,6 +25,20 @@ function stubFetch(impl: FetchImpl) {
   const fetchMock = vi.fn(impl);
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
+}
+
+/** Never settles on its own; rejects like a real fetch once the signal aborts. */
+function stallUntilAborted(signal: AbortSignal | null | undefined): Promise<never> {
+  return new Promise<never>((_resolve, reject) => {
+    const abort = () => {
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    if (signal?.aborted) {
+      abort();
+      return;
+    }
+    signal?.addEventListener('abort', abort, { once: true });
+  });
 }
 
 afterEach(() => {
@@ -155,5 +170,70 @@ describe('health RTK Query endpoint', () => {
 
     firstPending.unsubscribe();
     second.unsubscribe();
+  });
+
+  it('turns a stalled request into the retryable error once the deadline elapses', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = stubFetch((_input, init) => stallUntilAborted(init?.signal));
+      const store = createTestStore();
+
+      const pending = store.dispatch(api.endpoints.getHealth.initiate(undefined));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(HEALTH_REQUEST_TIMEOUT_MS - 1);
+      const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await pending;
+
+      expect(signal?.aborted).toBe(true);
+      expect(result.data).toEqual(HEALTH_ERROR);
+      pending.unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the deadline armed while the response body has not been read yet', async () => {
+    vi.useFakeTimers();
+    try {
+      // Headers arrive at once, but the body never completes on its own.
+      const fetchMock = stubFetch((_input, init) =>
+        Promise.resolve({
+          status: 200,
+          text: () => stallUntilAborted(init?.signal),
+        } as unknown as Response),
+      );
+      const store = createTestStore();
+
+      const pending = store.dispatch(api.endpoints.getHealth.initiate(undefined));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(HEALTH_REQUEST_TIMEOUT_MS);
+      const result = await pending;
+
+      expect(result.data).toEqual(HEALTH_ERROR);
+      pending.unsubscribe();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still aborts the in-flight request when the caller cancels the subscription', async () => {
+    const fetchMock = stubFetch((_input, init) => stallUntilAborted(init?.signal));
+    const store = createTestStore();
+
+    const pending = store.dispatch(api.endpoints.getHealth.initiate(undefined));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const signal = fetchMock.mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+
+    pending.abort();
+
+    expect(signal?.aborted).toBe(true);
+    await pending;
+    pending.unsubscribe();
   });
 });

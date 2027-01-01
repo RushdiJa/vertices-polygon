@@ -2,6 +2,7 @@ import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import {
   HEALTH_ENDPOINT,
   HEALTH_ERROR,
+  HEALTH_REQUEST_TIMEOUT_MS,
   mapHealthResponse,
   type HealthCheckResult,
 } from '../features/health/health';
@@ -19,12 +20,25 @@ export const api = createApi({
       // call on the SPA origin, and all failures map to the same static error
       // state without exposing raw diagnostics.
       async queryFn(_arg, { signal }) {
+        // The deadline stays armed until the response body has been read, so a
+        // stalled request or an incomplete body becomes the retryable error
+        // state instead of leaving the button disabled forever. The RTK
+        // cancellation signal is combined with it, so caller cancellation
+        // (unsubscribe/abort) still aborts the in-flight fetch.
+        const deadline = new AbortController();
+        const timer = setTimeout(() => {
+          deadline.abort();
+        }, HEALTH_REQUEST_TIMEOUT_MS);
         try {
-          const response = await fetch(HEALTH_ENDPOINT, { signal });
+          const response = await fetch(HEALTH_ENDPOINT, {
+            signal: AbortSignal.any([signal, deadline.signal]),
+          });
           const bodyText = await response.text();
           return { data: mapHealthResponse(response.status, bodyText) };
         } catch {
           return { data: HEALTH_ERROR };
+        } finally {
+          clearTimeout(timer);
         }
       },
     }),

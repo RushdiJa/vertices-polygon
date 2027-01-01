@@ -4,6 +4,13 @@
 export const HEALTH_ENDPOINT = '/api/health';
 
 /**
+ * Application deadline for one health check, covering both the request and
+ * reading the response body. A stalled API or proxy must not keep the UI
+ * disabled indefinitely: the check fails with the static error state instead.
+ */
+export const HEALTH_REQUEST_TIMEOUT_MS = 10_000;
+
+/**
  * Hand-written mirror of the backend `HealthResponse` DTO. No generated SDK is
  * used; responses are validated at runtime before anything is displayed.
  */

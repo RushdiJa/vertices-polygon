@@ -1,10 +1,11 @@
 name: Vertices CI
 
 # Pull-request quality gates for the Epic 0 foundation: pinned dependency and
-# version checks, frontend build/lint/format/type/unit/Browser Mode checks, and
+# version checks, frontend build/lint/format/type/unit/Browser Mode checks,
 # backend build/format plus real PostgreSQL integration, migration, and
-# architecture tests. Full application Playwright E2E is wired in alongside the
-# first critical product flow; this workflow never skips a missing suite.
+# architecture tests, and a browser-to-API-to-database health smoke check against
+# the real Compose stack. Full application Playwright E2E is wired in alongside
+# the first critical product flow; this workflow never skips a missing suite.
 
 on:
   pull_request:
@@ -126,7 +127,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/test-results"
-          dotnet test src/backend/Vertices.sln --no-build -c Release \
+          dotnet test tests/Vertices.IntegrationTests/Vertices.IntegrationTests.csproj --no-build -c Release \
             --logger "trx;LogFileName=backend-tests.trx" \
             --results-directory "$RUNNER_TEMP/test-results"
           python3 "$GITHUB_WORKSPACE/.github/ci/check_trx.py" \
@@ -147,3 +148,50 @@ jobs:
             --label "architecture" \
             --trx "$RUNNER_TEMP/test-results/architecture-tests.trx" \
             --require-class Vertices.ArchitectureTests.LayerTests
+
+  smoke:
+    name: Browser-to-API-to-database smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: src/frontend/.bun-version
+      - name: Verify installed Bun matches repository pin
+        run: python3 .github/ci/verify_pins.py --installed-bun "$(bun --version)"
+      - name: Install locked frontend dependencies
+        working-directory: src/frontend
+        run: bun install --frozen-lockfile
+      - name: Install Chromium for the browser smoke check
+        working-directory: src/frontend
+        run: bunx playwright install --with-deps chromium
+      - name: Build and start the local Compose stack
+        run: |
+          cp .env.example .env
+          docker compose up --build --detach
+      - name: Wait for the stack health endpoint
+        shell: bash
+        run: |
+          for attempt in $(seq 1 60); do
+            body=$(curl -fsS http://127.0.0.1:3000/api/health 2>/dev/null) || body=""
+            if [ "$body" = '{"backend":"healthy","database":"healthy"}' ]; then
+              echo "ok - health endpoint is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "health endpoint did not become ready" >&2
+          exit 1
+      - name: Run browser-to-API-to-database smoke check
+        run: bun tests/e2e/health-smoke.mjs
+      - name: Dump Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color || true
+      - name: Stop the local Compose stack
+        if: always()
+        run: docker compose down --volumes --remove-orphans || true

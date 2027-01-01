@@ -193,7 +193,7 @@ dotnet format src/backend/Vertices.sln --verify-no-changes
 dotnet test src/backend/Vertices.sln --no-build
 ```
 
-`dotnet test` runs `tests/Vertices.IntegrationTests/`: live `GET /api/health` `200` and real database-outage `503` responses, live responses checked against `/openapi/v1.json` (status codes, required properties, and JSON types), and Production non-exposure of OpenAPI.
+`dotnet test` runs `tests/Vertices.IntegrationTests/` — live `GET /api/health` `200` and real database-outage `503` responses, live responses checked against `/openapi/v1.json` (status codes, required properties, and JSON types), and Production non-exposure of OpenAPI — and `tests/Vertices.ArchitectureTests/`, which enforces the Clean Architecture project-reference rules and Domain independence from infrastructure frameworks such as EF Core.
 
 Frontend, from `src/frontend`:
 
@@ -203,7 +203,11 @@ bun run lint
 bun run format:check
 bun run typecheck
 bun run test:unit
+bunx playwright install chromium
+bun run test:browser
 bun run build
 ```
+
+`test:unit` runs the Vitest unit and component tests. `test:browser` runs the Vitest Browser Mode tests in headless Chromium through the pinned Playwright; install the browser once with `bunx playwright install chromium` (`bunx playwright install --with-deps chromium` on a fresh Linux host that is missing system libraries). The browser suite exercises the native button behavior and health UI in a real browser.
 
 See [src/frontend/README.md](src/frontend/README.md) for the frontend pins, scripts, and API access details.

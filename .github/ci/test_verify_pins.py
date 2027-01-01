@@ -112,6 +112,50 @@ class VerifyPinsDockerfileDiscoveryTests(unittest.TestCase):
             result = run_verify(linked)
             self.assert_floating_image_rejected(result, "mcr.microsoft.com/dotnet/aspnet:latest")
 
+    def test_untagged_postgres_image_in_compose_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / "export"
+            copy_clean_export(export)
+
+            replace_once(export / "docker-compose.yml", "image: postgres:17.12", "image: postgres")
+            result = run_verify(export)
+
+            self.assertNotEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+            self.assertIn("PostgreSQL image references must use an explicit release tag", result.stderr)
+            self.assertIn("docker-compose.yml:10 'postgres'", result.stderr)
+
+    def test_untagged_postgres_test_image_constant_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / "export"
+            copy_clean_export(export)
+
+            replace_once(
+                export / "tests/Vertices.IntegrationTests/Infrastructure/PostgresTestDatabase.cs",
+                'public const string Image = "postgres:17.12";',
+                'public const string Image = "postgres";',
+            )
+            result = run_verify(export)
+
+            self.assertNotEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+            self.assertIn("PostgreSQL image references must use an explicit release tag", result.stderr)
+            self.assertIn("PostgresTestDatabase.cs:30 'postgres'", result.stderr)
+
+    def test_untagged_postgres_builder_literal_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            export = Path(tmp) / "export"
+            copy_clean_export(export)
+
+            replace_once(
+                export / "tests/Vertices.IntegrationTests/MigrationTests.cs",
+                'new PostgreSqlBuilder("postgres:17.12")',
+                'new PostgreSqlBuilder("postgres")',
+            )
+            result = run_verify(export)
+
+            self.assertNotEqual(result.returncode, 0, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}")
+            self.assertIn("PostgreSQL image references must use an explicit release tag", result.stderr)
+            self.assertIn("MigrationTests.cs:15 'postgres'", result.stderr)
+
     def test_nested_foreign_worktrees_are_excluded_from_main_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

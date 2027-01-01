@@ -240,41 +240,131 @@ def verify_backend_projects(root: Path, sdk_version: str | None) -> None:
     )
 
 
+def split_image_reference(reference: str) -> tuple[str, str | None]:
+    """Return (repository, tag) for an image reference such as postgres:17.12."""
+    without_digest = reference.split("@", 1)[0]
+    last = without_digest.rsplit("/", 1)[-1]
+    if ":" not in last:
+        return without_digest, None
+    repository, tag = without_digest.rsplit(":", 1)
+    return repository, tag
+
+
+def is_postgres_repository(repository: str) -> bool:
+    normalized = repository.lower()
+    return normalized in {"postgres", "library/postgres", "docker.io/library/postgres"}
+
+
+def compose_image_references(text: str) -> list[tuple[int, str]]:
+    references: list[tuple[int, str]] = []
+    for number, raw_line in enumerate(text.splitlines(), start=1):
+        match = re.match(r"^\s*image:\s*(['\"]?)([^\s'\"#]+)\1\s*(?:#.*)?$", raw_line)
+        if match is not None:
+            references.append((number, match.group(2)))
+    return references
+
+
+def csharp_postgres_image_references(text: str) -> list[tuple[int, str | None, str]]:
+    """Collect PostgreSQL image references passed to Testcontainers builders.
+
+    Returns (line, resolved_reference, problem) tuples. A builder call whose
+    image argument is missing or cannot be resolved to a repository literal is
+    reported as a problem instead of being silently skipped.
+    """
+    assignments: dict[str, str] = {}
+    for match in re.finditer(
+        r"\b(?:const\s+string|static\s+readonly\s+string|string|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\"([^\"]*)\"",
+        text,
+    ):
+        assignments[match.group(1)] = match.group(2)
+
+    references: list[tuple[int, str | None, str]] = []
+    for match in re.finditer(r"\b(?:PostgreSqlBuilder|WithImage)\s*\(\s*([^)]*)\)", text):
+        line = text.count("\n", 0, match.start()) + 1
+        argument = match.group(1).strip()
+        if not argument:
+            references.append((line, None, f"line {line}: {match.group(0)} has no explicit image argument"))
+            continue
+        token = argument.split(",", 1)[0].strip()
+        literal = re.fullmatch(r"\"([^\"]*)\"", token)
+        if literal is not None:
+            value = literal.group(1)
+        elif re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", token):
+            name = token.rsplit(".", 1)[-1]
+            if name not in assignments:
+                references.append(
+                    (line, None, f"line {line}: cannot resolve PostgreSQL image argument '{token}' to a string literal")
+                )
+                continue
+            value = assignments[name]
+        else:
+            references.append(
+                (line, None, f"line {line}: cannot verify non-literal PostgreSQL image argument '{token}'")
+            )
+            continue
+        if "${" in value:
+            references.append((line, None, f"line {line}: PostgreSQL image argument '{value}' uses variable interpolation"))
+            continue
+        references.append((line, value, ""))
+    return references
+
+
 def verify_postgres_image(root: Path) -> str | None:
-    sources: list[Path] = []
+    references: list[tuple[str, str, str | None]] = []
+    problems: list[str] = []
+
+    for compose in sorted(p for p in root.glob("docker-compose*.y*ml") if p.is_file()):
+        relative = compose.relative_to(root).as_posix()
+        for number, reference in compose_image_references(compose.read_text(encoding="utf-8", errors="replace")):
+            repository, tag = split_image_reference(reference)
+            if is_postgres_repository(repository):
+                references.append((f"{relative}:{number}", reference, tag))
+
     tests_dir = root / "tests"
     if tests_dir.exists():
-        sources.extend(sorted(p for p in tests_dir.rglob("*.cs") if not is_excluded(p, root)))
-    sources.extend(
-        sorted(
-            p
-            for p in root.glob("docker-compose*.y*ml")
-            if p.is_file()
-        )
-    )
-    tags: dict[str, list[str]] = {}
-    for source in sources:
-        text = source.read_text(encoding="utf-8", errors="replace")
-        for match in re.finditer(r"\bpostgres:([0-9A-Za-z_.-]+)", text):
-            tag = match.group(1)
-            tags.setdefault(tag, []).append(source.relative_to(root).as_posix())
-    if not tags:
+        for source in sorted(p for p in tests_dir.rglob("*.cs") if not is_excluded(p, root)):
+            relative = source.relative_to(root).as_posix()
+            for line, reference, problem in csharp_postgres_image_references(source.read_text(encoding="utf-8", errors="replace")):
+                location = f"{relative}:{line}"
+                if problem:
+                    problems.append(f"{relative}:{problem}")
+                elif reference is not None:
+                    repository, tag = split_image_reference(reference)
+                    if not is_postgres_repository(repository):
+                        problems.append(f"{location} uses '{reference}', which is not a postgres image reference")
+                    else:
+                        references.append((location, reference, tag))
+
+    untagged = [f"{location} '{reference}'" for location, reference, tag in references if tag is None]
+    untagged.extend(problems)
+    if untagged:
+        errors.append(f"PostgreSQL image references must use an explicit release tag: {'; '.join(untagged)}")
+        print(f"ERROR: {errors[-1]}", file=sys.stderr)
+        return None
+    if not references:
         errors.append("no PostgreSQL container image pin found under tests/ or docker-compose*.yml")
         print(f"ERROR: {errors[-1]}", file=sys.stderr)
         return None
-    if len(tags) != 1:
-        detail = "; ".join(f"postgres:{tag} in {', '.join(sorted(set(files)))}" for tag, files in sorted(tags.items()))
+
+    by_tag: dict[str, list[str]] = {}
+    for location, reference, tag in references:
+        assert tag is not None
+        by_tag.setdefault(tag, []).append(location)
+    if len(by_tag) != 1:
+        detail = "; ".join(
+            f"postgres:{tag} at {', '.join(sorted(locations))}" for tag, locations in sorted(by_tag.items())
+        )
         errors.append(f"PostgreSQL image pins diverge: {detail}")
         print(f"ERROR: {errors[-1]}", file=sys.stderr)
         return None
-    tag, files = next(iter(tags.items()))
+    tag, locations = next(iter(by_tag.items()))
     if POSTGRES_RELEASE.match(tag) is None:
         errors.append(
-            f"PostgreSQL image 'postgres:{tag}' ({', '.join(sorted(set(files)))}) must be an exact release tag such as 17.12"
+            f"PostgreSQL image 'postgres:{tag}' ({', '.join(sorted(set(locations)))}) must be an exact release tag such as 17.12"
         )
         print(f"ERROR: {errors[-1]}", file=sys.stderr)
         return None
-    ok(f"PostgreSQL image pinned to postgres:{tag} everywhere it is referenced")
+    ok(f"PostgreSQL image pinned to postgres:{tag} everywhere it is referenced ({len(references)} references)")
     return tag
 
 

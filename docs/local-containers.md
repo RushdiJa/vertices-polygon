@@ -52,17 +52,37 @@ build, so no .NET SDK is present at run time.
 ## Host-side health check
 
 Wait for startup with bounded retries. Only connection failures and proxy `502`
-responses are retried; a successful HTTP response with an unexpected status or body
-fails the check.
+responses are retried. Any other response fails the check unless it is the exact
+documented healthy response: HTTP `200`, `Content-Type: application/json`,
+`Cache-Control: no-store`, and the exact body below. The command exits nonzero on
+an unexpected status, headers, or body, and after all 60 attempts fail.
 
 ```sh
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 for attempt in $(seq 1 60); do
-  if body=$(curl -fsS http://localhost:3000/api/health 2>/dev/null); then
-    break
+  status=$(curl -sS -D "$tmp/headers" -o "$tmp/body" \
+    -w '%{http_code}' http://localhost:3000/api/health 2>/dev/null) || status=000
+  headers=$(tr -d '\r' < "$tmp/headers" 2>/dev/null || true)
+  body=$(cat "$tmp/body" 2>/dev/null || true)
+  if [ "$status" = "200" ]; then
+    if printf '%s\n' "$headers" | grep -qix 'content-type: application/json' &&
+       printf '%s\n' "$headers" | grep -qix 'cache-control: no-store' &&
+       [ "$body" = '{"backend":"healthy","database":"healthy"}' ]; then
+      printf '%s\n' "$body"
+      exit 0
+    fi
+    echo "health check failed: HTTP 200 response does not match the health contract" >&2
+    exit 1
   fi
-  sleep 2
+  if [ "$status" != "000" ] && [ "$status" != "502" ]; then
+    echo "health check failed: unexpected HTTP $status" >&2
+    exit 1
+  fi
+  [ "$attempt" -lt 60 ] && sleep 2
 done
-printf '%s\n' "$body"
+echo "health check failed: no healthy response after 60 attempts" >&2
+exit 1
 ```
 
 Healthy response: HTTP `200`, `application/json`, `Cache-Control: no-store`, body

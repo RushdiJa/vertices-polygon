@@ -22,6 +22,20 @@ public sealed class LayerTests
     }
 
     [Fact]
+    public void Domain_does_not_depend_on_entity_framework_core()
+    {
+        var domainAssembly = System.Reflection.Assembly.Load("Vertices.Domain");
+        var architecture = new ArchLoader()
+            .LoadAssembliesIncludingDependencies(domainAssembly)
+            .Build();
+        Types().That().ResideInAssembly(domainAssembly.FullName!)
+            .Should().NotDependOnAny(
+                Types().That().ResideInNamespaceMatching(@"^Microsoft\.EntityFrameworkCore(\.|$)"))
+            .WithoutRequiringPositiveResults()
+            .Check(architecture);
+    }
+
+    [Fact]
     public void Direct_project_references_respect_layer_boundaries()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
@@ -43,6 +57,13 @@ public sealed class LayerTests
                 var path = ((string?)reference.Attribute("Include"))!.Replace('\\', '/');
                 var name = Path.GetFileNameWithoutExtension(path).Replace("Vertices.", "");
                 Assert.Contains(name, targets);
+            }
+            if (layer == "Domain")
+            {
+                foreach (var package in project.Descendants("PackageReference"))
+                {
+                    Assert.Fail($"Vertices.Domain must stay independent of infrastructure packages, found PackageReference {package.Attribute("Include")?.Value}");
+                }
             }
         }
     }

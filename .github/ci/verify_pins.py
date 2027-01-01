@@ -279,10 +279,14 @@ def verify_postgres_image(root: Path) -> str | None:
 
 
 def verify_dockerfiles(root: Path, sdk_version: str | None, bun_version: str | None) -> None:
+    # Only skip worktrees nested inside the scanned root (for example a main
+    # checkout that contains sibling worktrees under .worktrees/). When the
+    # scanned root is itself a linked worktree living under .worktrees/, its own
+    # Dockerfiles are the real ones and must be inspected.
     dockerfiles = [
         p
         for p in root.rglob("Dockerfile*")
-        if p.is_file() and not is_excluded(p, root) and ".worktrees" not in p.parts
+        if p.is_file() and not is_excluded(p, root) and ".worktrees" not in p.relative_to(root).parts
     ]
     if not dockerfiles:
         print("ok - no Dockerfiles present; base-image pin checks skipped")

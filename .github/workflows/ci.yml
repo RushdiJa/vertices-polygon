@@ -38,6 +38,8 @@ jobs:
           persist-credentials: false
       - name: Verify committed tool, dependency, and image pins
         run: python3 .github/ci/verify_pins.py
+      - name: Run verify_pins regression tests
+        run: python3 .github/ci/test_verify_pins.py
 
   frontend:
     name: Frontend checks and tests

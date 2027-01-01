@@ -1,0 +1,18 @@
+.git
+.gitignore
+.agent-memory
+docs
+tests
+AGENTS.md
+DOCS.md
+LICENSE
+README.md
+.env
+.env.*
+# Local backend configuration can hold secrets; keep only the committed example.
+**/appsettings.Development.json
+**/appsettings.*.local.json
+**/bin
+**/obj
+**/node_modules
+**/dist

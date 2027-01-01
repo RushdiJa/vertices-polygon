@@ -141,7 +141,7 @@ To stop host development, stop the API and Vite with `Ctrl+C`, then remove the h
 
 The readiness check opens the configured EF connection and executes a real `SELECT 1` with a 3-second deadline; responses never contain raw exceptions, connection details, or credentials. The frontend validates the response at runtime and shows healthy (`200`), degraded (`503`), or a static retryable error for any other status, invalid or mismatched JSON, or network/proxy failure. **Check System Health** is disabled while a request is in flight.
 
-The machine-readable OpenAPI document at `/openapi/v1.json` documents both responses and the required `backend` and `database` string properties. It is enabled only in `Development` and the explicitly configured integration-test host; it returns `404` in Production and is not published through the Compose frontend proxy.
+The machine-readable OpenAPI document at `/openapi/v1.json` documents both responses and the required `backend` and `database` string properties. It is enabled only in `Development` and the explicitly configured integration-test host; it returns `404` in Production and is not published through the Compose frontend proxy, which answers unknown paths with the SPA `index.html` instead.
 
 ## Database migrations
 
@@ -166,7 +166,7 @@ dotnet ef migrations list \
   --startup-project src/backend/Vertices.Api
 ```
 
-On a freshly updated database this prints `20270101025345_InitialCreate` (applied). Before the first `database update` on an empty database it prints `Pending` because the history table does not exist yet.
+On a freshly updated database this prints `20270101025345_InitialCreate` with no suffix, meaning applied. Before the first `database update` on an empty database it prints `20270101025345_InitialCreate (Pending)` after logging that `__EFMigrationsHistory` does not exist yet; that first-run log is normal.
 
 Add a migration after changing the EF model:
 
@@ -206,4 +206,4 @@ bun run test:unit
 bun run build
 ```
 
-See [src/frontend/README.md](src/frontend/README.md) for frontend scripts and the reusable `Button` documentation.
+See [src/frontend/README.md](src/frontend/README.md) for the frontend pins, scripts, and API access details.

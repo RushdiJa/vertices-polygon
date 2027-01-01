@@ -25,6 +25,7 @@ Run from `src/frontend/`:
 | `bun run format`                | Apply Prettier formatting                                   |
 | `bun run typecheck`             | Run `tsc --noEmit`                                          |
 | `bun run test:unit`             | Run Vitest unit tests                                       |
+| `bun run test:browser`          | Run Vitest Browser Mode component tests in Chromium         |
 
 ## API access
 
@@ -55,25 +56,33 @@ Health-style usage with `onClick` and `disabled={isFetching}`:
 ```tsx
 import { useState } from 'react';
 import { Button } from './components/Button';
+import {
+  HEALTH_ERROR,
+  healthCheckMessage,
+  mapHealthResponse,
+  type HealthCheckResult,
+} from './features/health/health';
 
 export function HealthCheckButton() {
   const [isFetching, setIsFetching] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<HealthCheckResult | null>(null);
 
   // The health feature owns the request and result mapping; Button only triggers it.
   function checkHealth() {
     setIsFetching(true);
-    setStatus(null);
-    void fetch('/api/health')
-      .then((response) => {
-        setStatus(response.ok ? 'System health: healthy' : 'System health: degraded');
-      })
-      .catch(() => {
-        setStatus('Could not reach the API. Try again.');
-      })
-      .finally(() => {
-        setIsFetching(false);
-      });
+    setOutcome(null);
+    void (async () => {
+      let result: HealthCheckResult;
+      try {
+        const response = await fetch('/api/health');
+        result = mapHealthResponse(response.status, await response.text());
+      } catch {
+        // Network failure.
+        result = HEALTH_ERROR;
+      }
+      setOutcome(result);
+      setIsFetching(false);
+    })();
   }
 
   return (
@@ -82,15 +91,21 @@ export function HealthCheckButton() {
         Check System Health
       </Button>
       {isFetching ? <p>Checking system health…</p> : null}
-      {status ? <p>{status}</p> : null}
+      {outcome ? <p>{healthCheckMessage(outcome)}</p> : null}
     </div>
   );
 }
 ```
 
-The example inlines the fetch to keep it self-contained; in the app the request and caching go
-through the RTK Query API slice (`src/app/api.ts`) described above. `Button` is independent of how
-`checkHealth` is implemented.
+The example inlines the request to stay self-contained, but it maps the status and raw body with
+`mapHealthResponse`, so only `200` with a healthy JSON body is reported as healthy, only `503` with
+the degraded JSON body is reported as degraded, and proxy failures (such as a `502` text body or a
+`200` SPA HTML page) stay a retryable error instead of being reported as a result. In the app the
+same request and caching go through the RTK Query API slice (`src/app/api.ts`), as
+`src/features/health/HealthCheck.tsx` shows. The API slice also bounds each check with the
+`HEALTH_REQUEST_TIMEOUT_MS` deadline, covering the request and the response body, so a stalled API
+or proxy turns into the retryable error instead of keeping the button disabled. `Button` is
+independent of how `checkHealth` is implemented.
 
 Opt into another native type explicitly when needed:
 
@@ -100,6 +115,16 @@ Opt into another native type explicitly when needed:
 
 ## Tests
 
-Unit tests use Vitest in a Node environment (`src/**/*.test.{ts,tsx}`). Component tests in
-Vitest Browser Mode and Playwright end-to-end tests are added by their own tickets; this
-scaffold ships no browser harness.
+Unit tests use Vitest in a Node environment (`src/**/*.test.{ts,tsx}`) and run with
+`bun run test:unit`. Component tests that need real browser behavior use Vitest Browser Mode with
+Playwright's Chromium (`src/**/*.browser.test.tsx`, configured in
+[`vitest.browser.config.ts`](vitest.browser.config.ts)) and run with `bun run test:browser`. Install
+the browser once before the first browser run:
+
+```sh
+bunx playwright install --with-deps chromium
+```
+
+Both suites run in CI (`.github/workflows/ci.yml`), which installs Chromium with the same command.
+Playwright Test end-to-end tests start with the first critical user-facing flow; no Playwright Test
+suite exists yet.

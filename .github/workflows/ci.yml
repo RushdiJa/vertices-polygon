@@ -1,0 +1,142 @@
+name: Vertices CI
+
+# Pull-request quality gates for the Epic 0 foundation: pinned dependency and
+# version checks, frontend build/lint/format/type/unit/Browser Mode checks, and
+# backend build/format plus real PostgreSQL integration, migration, and
+# architecture tests. Full application Playwright E2E is wired in alongside the
+# first critical product flow; this workflow never skips a missing suite.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  pins:
+    name: Dependency and version pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify committed tool, dependency, and image pins
+        run: python3 .github/ci/verify_pins.py
+
+  frontend:
+    name: Frontend checks and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: src/frontend/.bun-version
+      - name: Verify installed Bun matches repository pin
+        run: python3 .github/ci/verify_pins.py --installed-bun "$(bun --version)"
+      - name: Install locked frontend dependencies
+        working-directory: src/frontend
+        run: bun install --frozen-lockfile
+      - name: Check frontend formatting
+        working-directory: src/frontend
+        run: bun run format:check
+      - name: Lint frontend
+        working-directory: src/frontend
+        run: bun run lint
+      - name: Type-check frontend
+        working-directory: src/frontend
+        run: bun run typecheck
+      - name: Run frontend unit tests
+        working-directory: src/frontend
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-results"
+          bun run test:unit -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-results/vitest-unit.json"
+          python3 "$GITHUB_WORKSPACE/.github/ci/check_vitest_report.py" \
+            --label "frontend unit" \
+            --report "$RUNNER_TEMP/test-results/vitest-unit.json"
+      - name: Install Chromium for Vitest Browser Mode
+        working-directory: src/frontend
+        run: bunx playwright install --with-deps chromium
+      - name: Run frontend browser component tests
+        working-directory: src/frontend
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-results"
+          bun run test:browser -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/test-results/vitest-browser.json"
+          python3 "$GITHUB_WORKSPACE/.github/ci/check_vitest_report.py" \
+            --label "frontend browser" \
+            --report "$RUNNER_TEMP/test-results/vitest-browser.json" \
+            --require-suffix .browser.test.tsx
+      - name: Build frontend
+        working-directory: src/frontend
+        run: bun run build
+
+  backend:
+    name: Backend checks, PostgreSQL integration, and migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pinned .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Verify installed .NET SDK matches repository pin
+        run: python3 .github/ci/verify_pins.py --installed-dotnet "$(dotnet --version)"
+      - name: Restore locked backend dependencies
+        run: |
+          dotnet restore src/backend/Vertices.sln --locked-mode
+          dotnet restore tests/Vertices.ArchitectureTests/Vertices.ArchitectureTests.csproj --locked-mode
+      - name: Build backend and test projects
+        run: |
+          dotnet build src/backend/Vertices.sln --no-restore -c Release
+          dotnet build tests/Vertices.ArchitectureTests/Vertices.ArchitectureTests.csproj --no-restore -c Release
+      - name: Verify backend formatting
+        run: dotnet format src/backend/Vertices.sln --verify-no-changes --no-restore
+      - name: Verify Docker is available for real PostgreSQL tests
+        run: docker version
+      - name: Run backend integration and migration tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-results"
+          dotnet test src/backend/Vertices.sln --no-build -c Release \
+            --logger "trx;LogFileName=backend-tests.trx" \
+            --results-directory "$RUNNER_TEMP/test-results"
+          python3 "$GITHUB_WORKSPACE/.github/ci/check_trx.py" \
+            --label "backend integration" \
+            --trx "$RUNNER_TEMP/test-results/backend-tests.trx" \
+            --require-class Vertices.IntegrationTests.HealthContractTests \
+            --require-class Vertices.IntegrationTests.DatabaseOutageTests \
+            --require-class Vertices.IntegrationTests.OpenApiExposureTests \
+            --require-class Vertices.IntegrationTests.MigrationTests
+      - name: Run architecture tests
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-results"
+          dotnet test tests/Vertices.ArchitectureTests/Vertices.ArchitectureTests.csproj --no-build -c Release \
+            --logger "trx;LogFileName=architecture-tests.trx" \
+            --results-directory "$RUNNER_TEMP/test-results"
+          python3 "$GITHUB_WORKSPACE/.github/ci/check_trx.py" \
+            --label "architecture" \
+            --trx "$RUNNER_TEMP/test-results/architecture-tests.trx" \
+            --require-class Vertices.ArchitectureTests.LayerTests

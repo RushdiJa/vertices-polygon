@@ -1,0 +1,15 @@
+.git
+.gitignore
+.agent-memory
+docs
+tests
+AGENTS.md
+DOCS.md
+LICENSE
+README.md
+.env
+.env.*
+**/bin
+**/obj
+**/node_modules
+**/dist

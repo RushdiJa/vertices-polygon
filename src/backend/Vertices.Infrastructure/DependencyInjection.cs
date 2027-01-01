@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Vertices.Infrastructure.Health;
 using Vertices.Infrastructure.Persistence;
 
 namespace Vertices.Infrastructure;
@@ -25,6 +26,9 @@ public static class DependencyInjection
         }
 
         services.AddDbContext<VerticesDbContext>(options => options.UseNpgsql(connectionString));
+
+        services.AddHealthChecks()
+            .AddCheck<DatabaseHealthCheck>(DatabaseHealthCheck.Name);
 
         return services;
     }

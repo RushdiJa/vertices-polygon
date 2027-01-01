@@ -22,10 +22,14 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_NOLOGO: "1"
 
+# Every job pins its GitHub-hosted runner to ubuntu-24.04 instead of a floating
+# `ubuntu-latest` label, which now resolves to Ubuntu 26.04: the pinned Playwright
+# 1.58.2 supports Ubuntu 22.04 and 24.04 only, so `playwright install --with-deps
+# chromium` fails on 26.04. Raise this pin together with the Playwright version.
 jobs:
   pins:
     name: Dependency and version pins
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check out repository
@@ -37,7 +41,8 @@ jobs:
 
   frontend:
     name: Frontend checks and tests
-    runs-on: ubuntu-latest
+    # Vitest Browser Mode installs Chromium through the pinned Playwright.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -90,7 +95,7 @@ jobs:
 
   backend:
     name: Backend checks, PostgreSQL integration, and migrations
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Check out repository

@@ -18,6 +18,8 @@ EXACT_SEMVER = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]
 EXACT_RELEASE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 POSTGRES_RELEASE = re.compile(r"^\d+\.\d+(?:\.\d+)?$")
 IMAGE_REF = re.compile(r"^([^@\s]+?)(?:@sha256:[0-9a-fA-F]+)?$")
+RUNS_ON = re.compile(r"^\s*runs-on:\s*(.+?)\s*$")
+PINNED_UBUNTU_RUNNER = re.compile(r"^ubuntu-\d{2}\.\d{2}$")
 
 errors: list[str] = []
 
@@ -345,6 +347,36 @@ def verify_dockerfiles(root: Path, sdk_version: str | None, bun_version: str | N
         )
 
 
+def verify_workflow_runners(root: Path) -> None:
+    """Require every workflow job to run on an explicitly versioned runner image.
+
+    A floating ``ubuntu-latest`` label silently moves to a new Ubuntu release,
+    which breaks tools pinned to the previous one (Playwright's browser install
+    in particular). Pinning the image keeps CI on a release the pins support.
+    """
+    workflows_dir = root / ".github" / "workflows"
+    if not workflows_dir.is_dir():
+        print("ok - no GitHub workflows present; runner pin checks skipped")
+        return
+    entries: list[tuple[str, str]] = []
+    for workflow in sorted(workflows_dir.glob("*.y*ml")):
+        relative = workflow.relative_to(root).as_posix()
+        for number, raw_line in enumerate(workflow.read_text(encoding="utf-8").splitlines(), start=1):
+            line = raw_line.split("#", 1)[0].rstrip()
+            match = RUNS_ON.match(line)
+            if match is not None:
+                entries.append((f"{relative}:{number}", match.group(1)))
+    if not entries:
+        print("ok - no workflow runs-on entries found; runner pin checks skipped")
+        return
+    unpinned = [f"{where} runs-on: {value}" for where, value in entries if PINNED_UBUNTU_RUNNER.match(value) is None]
+    check(
+        not unpinned,
+        f"every workflow runner is a pinned Ubuntu image ({len(entries)} runs-on entries)",
+        f"workflow runners must use an explicit image such as ubuntu-24.04, not a floating label: {'; '.join(unpinned)}",
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--installed-dotnet", help="installed .NET SDK version reported by dotnet --version")
@@ -361,6 +393,7 @@ def main() -> int:
     verify_backend_projects(root, sdk_version)
     verify_postgres_image(root)
     verify_dockerfiles(root, sdk_version, bun_version)
+    verify_workflow_runners(root)
 
     if args.installed_dotnet is not None and sdk_version is not None:
         installed = args.installed_dotnet.strip()
